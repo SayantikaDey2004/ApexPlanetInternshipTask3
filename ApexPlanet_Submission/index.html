@@ -141,7 +141,7 @@
         <div class="filter"><label for="gender-filter">Gender</label><select id="gender-filter"></select></div>
         <button class="reset" id="reset-filters" type="button">Reset filters</button>
       </div>
-      <p class="filter-note">“All” includes missing values; “(Missing)” isolates records without a value.</p>
+      <p class="filter-note">“All” includes missing values; “(Missing)” isolates them. Groups with fewer than 10 source records are suppressed.</p>
       <div class="kpis" id="kpis" aria-live="polite"></div>
       <div class="section-heading"><div><h2>Sales breakdown</h2></div><p id="record-count"></p></div>
       <div class="grid">
@@ -175,21 +175,14 @@
         </div>
       </article>
     </section>
-    <footer class="footer">Source: Apex Planet sales dataset provided for analysis. Charts and KPIs recalculate in the browser from the included records. January 2026 is a partial month.</footer>
+    <footer class="footer">Source: Apex Planet sales dataset provided for analysis. This site contains pre-aggregated results only; individual order and customer records are not included. Groups with fewer than 10 source records are suppressed. January 2026 is a partial month.</footer>
   </main>
-  <script src="sales-data.js"></script>
+  <script src="aggregate-data.js"></script>
   <script>
-    const AGE_BANDS = ["18-25", "26-35", "36-45", "46-55", "56-65", "(Missing)"];
     const COLORS = ["#315ee8", "#0e9f91", "#8062dc", "#e99a35", "#e56b79", "#4f91c6", "#44a47c", "#d48338", "#697b92"];
     const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
     const integer = new Intl.NumberFormat("en-IN");
-    const revenue = row => Number(row.total_sales) || 0;
-    const missing = value => value === null || value === undefined || value === "";
-    const valueFor = (row, field) => missing(row[field]) ? "(Missing)" : String(row[field]);
-    const distinct = values => new Set(values.filter(value => !missing(value)));
-    const sum = (rows, selector) => rows.reduce((total, row) => total + selector(row), 0);
     const byId = id => document.getElementById(id);
-    const monthKey = date => String(date).slice(0, 7);
     const monthLabel = key => {
       const [year, month] = key.split("-");
       return new Date(Number(year), Number(month) - 1, 1).toLocaleDateString("en", { month: "short" }) + " '" + year.slice(2);
@@ -203,7 +196,7 @@
     function setupFilters() {
       for (const [selectId, field] of filterDefinitions) {
         const select = byId(selectId);
-        const values = [...new Set(salesData.map(row => valueFor(row, field)))].sort((a, b) => a.localeCompare(b));
+        const values = aggregateData.filters[field];
         select.replaceChildren(new Option("All", "All"), ...values.map(value => new Option(value, value)));
         select.addEventListener("change", render);
       }
@@ -212,9 +205,9 @@
         render();
       });
     }
-    function currentRows() {
-      const selected = Object.fromEntries(filterDefinitions.map(([id, field]) => [field, byId(id).value]));
-      return salesData.filter(row => filterDefinitions.every(([, field]) => selected[field] === "All" || valueFor(row, field) === selected[field]));
+    function currentAggregate() {
+      const selected = filterDefinitions.map(([id]) => byId(id).value);
+      return aggregateData.aggregates[selected.join("\u001f")];
     }
     function addSvg(parent, name, attrs = {}, text = "") {
       const node = document.createElementNS("http://www.w3.org/2000/svg", name);
@@ -227,6 +220,10 @@
       const svg = byId(id);
       svg.replaceChildren();
       return svg;
+    }
+    function renderEmpty(id, message) {
+      const svg = clearSvg(id);
+      addSvg(svg, "text", { x: 320, y: 138, "text-anchor": "middle", class: "empty" }, message);
     }
     function abbreviated(value) {
       if (value >= 10000000) return "₹" + (value / 10000000).toFixed(1) + "Cr";
@@ -252,21 +249,15 @@
       });
       addSvg(svg, "line", { x1: left, y1: 0, x2: left, y2: Math.min(260, top + sorted.length * rowHeight), stroke: "#dce3ec" });
     }
-    function renderMonthly(rows) {
+    function renderMonthly(entries) {
       const svg = clearSvg("monthly-chart");
-      const totals = new Map();
-      for (const row of rows) {
-        if (!row.order_date) continue;
-        const key = monthKey(row.order_date);
-        totals.set(key, (totals.get(key) || 0) + revenue(row));
-      }
-      const months = [...totals.keys()].sort();
+      const months = entries.filter(entry => entry.label !== "Suppressed groups").slice().sort((a, b) => a.label.localeCompare(b.label));
       if (!months.length) {
         addSvg(svg, "text", { x: 320, y: 138, "text-anchor": "middle", class: "empty" }, "No records for this selection");
         return;
       }
       const x0 = 48, x1 = 620, y0 = 18, y1 = 222;
-      const max = Math.max(...months.map(m => totals.get(m)), 1);
+      const max = Math.max(...months.map(month => month.value), 1);
       [0, .25, .5, .75, 1].forEach(tick => {
         const y = y1 - tick * (y1 - y0);
         addSvg(svg, "line", { x1: x0, y1: y, x2: x1, y2: y, stroke: "#edf1f5" });
@@ -274,8 +265,8 @@
       });
       const points = months.map((month, index) => {
         const x = months.length === 1 ? (x0 + x1) / 2 : x0 + index * (x1 - x0) / (months.length - 1);
-        const y = y1 - totals.get(month) / max * (y1 - y0);
-        return { x, y, month, value: totals.get(month) };
+        const y = y1 - month.value / max * (y1 - y0);
+        return { x, y, month: month.label, value: month.value };
       });
       addSvg(svg, "polyline", { points: points.map(point => point.x + "," + point.y).join(" "), fill: "none", stroke: COLORS[0], "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" });
       points.forEach((point, index) => {
@@ -283,17 +274,22 @@
         if (index % 2 === 0 || index === points.length - 1) addSvg(svg, "text", { x: point.x, y: 246, "text-anchor": "middle" }, monthLabel(point.month));
       });
     }
-    function renderKpis(rows) {
-      const totalRevenue = sum(rows, revenue);
-      const orders = distinct(rows.map(row => row.order_id)).size;
-      const customers = distinct(rows.map(row => row.customer_id)).size;
-      const units = sum(rows, row => Number(row.quantity) || 0);
-      const cards = [
+    function renderKpis(summary) {
+      const suppressed = summary.suppressed;
+      const totalRevenue = summary.revenue || 0;
+      const orders = summary.orders || 0;
+      const cards = suppressed ? [
+        ["Total revenue", "Suppressed", "Fewer than 10 source records"],
+        ["Distinct orders", "Suppressed", "Fewer than 10 source records"],
+        ["Average order value", "Suppressed", "Fewer than 10 source records"],
+        ["Unique customers", "Suppressed", "Fewer than 10 source records"],
+        ["Units sold", "Suppressed", "Fewer than 10 source records"]
+      ] : [
         ["Total revenue", money.format(totalRevenue), "Sum of recorded sales"],
         ["Distinct orders", integer.format(orders), "Unique order IDs"],
         ["Average order value", money.format(orders ? totalRevenue / orders : 0), "Revenue ÷ distinct orders"],
-        ["Unique customers", integer.format(customers), "Distinct customer IDs"],
-        ["Units sold", integer.format(units), "Sum of quantity"]
+        ["Unique customers", integer.format(summary.customers), "Distinct customer IDs"],
+        ["Units sold", integer.format(summary.units), "Sum of quantity"]
       ];
       byId("kpis").replaceChildren(...cards.map((card, index) => {
         const article = document.createElement("article");
@@ -305,47 +301,44 @@
         article.append(label, value, foot);
         return article;
       }));
-      byId("record-count").textContent = integer.format(rows.length) + " records match the current filters";
+      byId("record-count").textContent = suppressed
+        ? "Results hidden because fewer than 10 source records match the current filters."
+        : integer.format(summary.records) + " source records match the current filters";
     }
-    function groupRevenue(rows, field) {
-      const groups = new Map();
-      for (const row of rows) {
-        const label = valueFor(row, field);
-        groups.set(label, (groups.get(label) || 0) + revenue(row));
+    function renderInsight(summary) {
+      if (summary.suppressed) {
+        byId("filtered-insight").textContent = "This selection contains fewer than 10 source records, so totals and charts are suppressed to protect record-level privacy.";
+        return;
       }
-      return [...groups].map(([label, value]) => ({ label, value }));
-    }
-    function renderInsight(rows) {
-      const groups = groupRevenue(rows, "category").sort((a, b) => b.value - a.value);
-      const total = sum(rows, revenue);
-      const top = groups.find(item => item.value > 0);
-      byId("filtered-insight").textContent = !rows.length
-        ? "No records match the selected filters. Reset or broaden the filters to see performance."
-        : top
-          ? `${top.label} leads the selected view with ${money.format(top.value)} in revenue (${total ? (top.value / total * 100).toFixed(1) : "0.0"}% of the filtered total). The cards and charts reflect the same selection.`
-          : "No recorded revenue matches the selected filters.";
+      const groups = summary.charts.category.slice().sort((a, b) => b.value - a.value);
+      const total = summary.revenue;
+      const top = groups.find(item => item.label !== "Suppressed groups" && item.value > 0);
+      byId("filtered-insight").textContent = top
+        ? `${top.label} leads the selected view with ${money.format(top.value)} in revenue (${total ? (top.value / total * 100).toFixed(1) : "0.0"}% of the filtered total). Small groups may be suppressed.`
+        : "No category group meets the minimum size for display.";
     }
     function render() {
-      const rows = currentRows();
-      renderKpis(rows);
-      renderMonthly(rows);
-      renderBars("category-chart", groupRevenue(rows, "category"), COLORS[1]);
-      renderBars("product-chart", groupRevenue(rows, "product"), COLORS[0]);
-      renderBars("city-chart", groupRevenue(rows, "city"), COLORS[3]);
-      renderInsight(rows);
+      const summary = currentAggregate();
+      renderKpis(summary);
+      renderInsight(summary);
+      if (summary.suppressed) {
+        ["monthly-chart", "category-chart", "product-chart", "city-chart"].forEach(id => renderEmpty(id, "Suppressed: fewer than 10 source records"));
+        return;
+      }
+      renderMonthly(summary.charts.monthly);
+      renderBars("category-chart", summary.charts.category, COLORS[1]);
+      renderBars("product-chart", summary.charts.product, COLORS[0]);
+      renderBars("city-chart", summary.charts.city, COLORS[3]);
     }
     function renderDeepDive() {
-      const totalRevenue = sum(salesData, revenue);
-      const groups = AGE_BANDS.map(band => {
-        const rows = salesData.filter(row => valueFor(row, "age_band") === band);
-        const groupRevenueTotal = sum(rows, revenue);
-        const orders = distinct(rows.map(row => row.order_id)).size;
-        return { band, rows, revenue: groupRevenueTotal, orders, aov: orders ? groupRevenueTotal / orders : 0, share: totalRevenue ? groupRevenueTotal / totalRevenue : 0 };
-      });
+      const summary = aggregateData.default;
+      const groups = summary.age_groups;
       const tbody = byId("segment-table");
       tbody.replaceChildren(...groups.map(group => {
         const tr = document.createElement("tr");
-        const cells = [group.band, money.format(group.revenue), integer.format(group.orders), money.format(group.aov), (group.share * 100).toFixed(1) + "%"];
+        const cells = group.suppressed
+          ? [group.band, "Suppressed", "Suppressed", "Suppressed", "Suppressed"]
+          : [group.band, money.format(group.revenue), integer.format(group.orders), money.format(group.aov), (group.share * 100).toFixed(1) + "%"];
         cells.forEach((value, index) => {
           const td = document.createElement("td");
           td.textContent = value;
@@ -354,16 +347,15 @@
         });
         return tr;
       }));
-      const known = groups.filter(group => group.band !== "(Missing)");
+      const known = groups.filter(group => group.band !== "(Missing)" && !group.suppressed);
       const topRevenue = known.slice().sort((a, b) => b.revenue - a.revenue)[0];
       const topAov = known.slice().sort((a, b) => b.aov - a.aov)[0];
       const missingAge = groups.find(group => group.band === "(Missing)");
-      const dates = salesData.map(row => row.order_date).filter(Boolean).sort();
-      byId("date-range").textContent = dates[0] + " — " + dates[dates.length - 1];
+      byId("date-range").textContent = summary.start_date + " — " + summary.end_date;
       const findings = [
         [`Revenue leader: ${topRevenue.band}`, `${money.format(topRevenue.revenue)} (${(topRevenue.share * 100).toFixed(1)}% of total revenue) across ${integer.format(topRevenue.orders)} distinct orders.`],
         [`Highest AOV: ${topAov.band}`, `${money.format(topAov.aov)} per distinct order. This describes basket value, not purchase frequency.`],
-        ["Data completeness", `${integer.format(missingAge.rows.length)} records have no age value. Keep them separate instead of forcing an age assignment.`],
+        ["Data completeness", missingAge.suppressed ? "The missing-age group is suppressed because it is below the minimum display size." : `${integer.format(missingAge.records)} records have no age value. Keep them separate instead of forcing an age assignment.`],
         ["Interpretation limit", "This is descriptive segmentation, not retention or lifetime-value analysis; acquisition dates and longitudinal outcomes are unavailable."]
       ];
       byId("deep-dive-findings").replaceChildren(...findings.map(([title, detail]) => {
