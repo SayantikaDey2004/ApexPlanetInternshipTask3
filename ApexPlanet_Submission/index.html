@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive Apex Planet sales performance dashboard and customer segmentation deep dive.">
+  <title>Apex Planet | Sales Intelligence</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17283e;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --canvas: #f3f6fa;
+      --card: #ffffff;
+      --blue: #315ee8;
+      --teal: #0e9f91;
+      --orange: #e99a35;
+      --purple: #8062dc;
+      --shadow: 0 10px 28px rgba(27, 47, 76, .07);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 15px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    button, select { font: inherit; }
+    .shell { max-width: 1440px; margin: auto; padding: 28px 34px 52px; }
+    .hero {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;
+      padding: 27px 30px; border-radius: 20px; color: white;
+      background: linear-gradient(115deg, #162b49 0%, #233d68 62%, #315ee8 100%);
+      box-shadow: var(--shadow);
+    }
+    .eyebrow { margin: 0 0 7px; color: #b7c8ff; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(24px, 3vw, 36px); letter-spacing: -.035em; line-height: 1.15; }
+    .hero p:last-child { margin: 10px 0 0; color: #d3ddf2; }
+    .hero-meta { min-width: 150px; text-align: right; color: #d3ddf2; font-size: 12px; }
+    .hero-meta strong { display: block; color: white; font-size: 14px; }
+    .nav { display: flex; gap: 8px; margin: 18px 0 22px; }
+    .nav a {
+      padding: 8px 13px; border-radius: 9px; color: #425570; text-decoration: none;
+      font-size: 13px; font-weight: 700;
+    }
+    .nav a:first-child, .nav a:hover { background: white; color: var(--blue); box-shadow: 0 2px 8px #1c355512; }
+    .filters {
+      display: grid; grid-template-columns: repeat(4, minmax(140px, 1fr)) auto; gap: 12px;
+      align-items: end; padding: 16px; background: var(--card); border: 1px solid var(--line);
+      border-radius: 15px; box-shadow: var(--shadow);
+    }
+    .filter label { display: block; margin: 0 0 6px; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+    select {
+      width: 100%; min-height: 41px; padding: 8px 34px 8px 11px; border: 1px solid #d6deea;
+      border-radius: 9px; background: #fbfcfe; color: var(--ink); outline: none;
+    }
+    select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px #315ee81b; }
+    .reset {
+      min-height: 41px; padding: 0 15px; border: 1px solid #d6deea; border-radius: 9px;
+      background: white; color: #425570; cursor: pointer; font-weight: 700;
+    }
+    .reset:hover { border-color: var(--blue); color: var(--blue); }
+    .filter-note { margin: 9px 3px 0; color: var(--muted); font-size: 12px; }
+    .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 15px; margin: 28px 1px 14px; }
+    .section-heading h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+    .section-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+    .kpis { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 13px; }
+    .kpi {
+      min-height: 132px; padding: 18px; border: 1px solid var(--line); border-radius: 14px;
+      background: var(--card); box-shadow: var(--shadow); position: relative; overflow: hidden;
+    }
+    .kpi::after { position: absolute; content: ""; width: 65px; height: 65px; right: -17px; top: -19px; border-radius: 50%; background: var(--tint); opacity: .7; }
+    .kpi-label { margin: 0 0 13px; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+    .kpi-value { margin: 0; color: var(--ink); font-size: clamp(21px, 2.2vw, 29px); font-weight: 780; letter-spacing: -.04em; line-height: 1.15; }
+    .kpi-foot { margin: 8px 0 0; color: var(--muted); font-size: 11px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+    .card { min-width: 0; padding: 18px 19px 15px; border: 1px solid var(--line); border-radius: 15px; background: var(--card); box-shadow: var(--shadow); }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .card h3 { margin: 0; font-size: 14px; letter-spacing: -.01em; }
+    .card-head p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+    .chart { width: 100%; min-height: 252px; margin-top: 11px; overflow: visible; }
+    .chart text { fill: #718198; font-family: inherit; font-size: 10px; }
+    .empty { fill: #718198; font-size: 13px !important; }
+    .insight {
+      padding: 16px 18px; border-left: 3px solid var(--teal); border-radius: 8px;
+      background: #e9f7f5; color: #31515a; font-size: 13px;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th { padding: 10px 9px; color: #607087; background: #f6f8fb; font-size: 10px; letter-spacing: .06em; text-align: left; text-transform: uppercase; }
+    td { padding: 10px 9px; border-bottom: 1px solid #edf1f5; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr:last-child td { border-bottom: 0; }
+    .report-card { margin-top: 15px; }
+    .report-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin-top: 13px; }
+    .report-item { padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe; }
+    .report-item strong { display: block; margin-bottom: 4px; font-size: 12px; }
+    .report-item span { color: var(--muted); font-size: 11px; }
+    .footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+    @media (max-width: 1000px) {
+      .kpis { grid-template-columns: repeat(3, 1fr); }
+      .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .reset { grid-column: span 2; }
+    }
+    @media (max-width: 680px) {
+      .shell { padding: 16px 14px 36px; }
+      .hero { padding: 22px 19px; flex-direction: column; }
+      .hero-meta { text-align: left; }
+      .grid { grid-template-columns: 1fr; }
+      .kpis { grid-template-columns: repeat(2, 1fr); }
+      .kpi { padding: 14px; min-height: 120px; }
+      .report-list { grid-template-columns: 1fr; }
+      .section-heading { align-items: flex-start; flex-direction: column; }
+    }
+    @media (max-width: 390px) { .filters { grid-template-columns: 1fr; } .reset { grid-column: auto; } .kpis { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Apex Planet · Business Intelligence</p>
+        <h1>Sales performance & customer intelligence</h1>
+        <p>Explore sales trends, product mix, geography, and customer age segments.</p>
+      </div>
+      <div class="hero-meta"><strong id="date-range">Loading reporting period…</strong><span>Interactive sales dashboard</span></div>
+    </header>
+    <nav class="nav" aria-label="Page sections">
+      <a href="#dashboard">Dashboard</a>
+      <a href="#deep-dive">Deep-dive report</a>
+    </nav>
+    <section id="dashboard" aria-labelledby="dashboard-title">
+      <div class="section-heading">
+        <div><h2 id="dashboard-title">Performance overview</h2><p>Use any combination of filters to update the KPI cards and charts.</p></div>
+      </div>
+      <div class="filters" aria-label="Dashboard filters">
+        <div class="filter"><label for="category-filter">Category</label><select id="category-filter"></select></div>
+        <div class="filter"><label for="city-filter">City</label><select id="city-filter"></select></div>
+        <div class="filter"><label for="age-filter">Age band</label><select id="age-filter"></select></div>
+        <div class="filter"><label for="gender-filter">Gender</label><select id="gender-filter"></select></div>
+        <button class="reset" id="reset-filters" type="button">Reset filters</button>
+      </div>
+      <p class="filter-note">“All” includes missing values; “(Missing)” isolates records without a value.</p>
+      <div class="kpis" id="kpis" aria-live="polite"></div>
+      <div class="section-heading"><div><h2>Sales breakdown</h2></div><p id="record-count"></p></div>
+      <div class="grid">
+        <article class="card"><div class="card-head"><div><h3>Monthly revenue</h3><p>Trend by order month</p></div></div><svg id="monthly-chart" class="chart" viewBox="0 0 640 280" role="img" aria-label="Monthly revenue line chart"></svg></article>
+        <article class="card"><div class="card-head"><div><h3>Revenue by category</h3><p>Category contribution for current selection</p></div></div><svg id="category-chart" class="chart" viewBox="0 0 640 280" role="img" aria-label="Revenue by category bar chart"></svg></article>
+        <article class="card"><div class="card-head"><div><h3>Revenue by product</h3><p>Product mix for current selection</p></div></div><svg id="product-chart" class="chart" viewBox="0 0 640 280" role="img" aria-label="Revenue by product bar chart"></svg></article>
+        <article class="card"><div class="card-head"><div><h3>Revenue by city</h3><p>Geographic performance for current selection</p></div></div><svg id="city-chart" class="chart" viewBox="0 0 640 280" role="img" aria-label="Revenue by city bar chart"></svg></article>
+      </div>
+      <div class="section-heading"><div><h2>What stands out</h2></div></div>
+      <div class="insight" id="filtered-insight"></div>
+    </section>
+    <section id="deep-dive" aria-labelledby="deep-dive-title">
+      <div class="section-heading">
+        <div><h2 id="deep-dive-title">Deep dive · customer age segmentation</h2><p>Full-dataset view; independent of the dashboard filters above.</p></div>
+      </div>
+      <article class="card">
+        <div class="card-head"><div><h3>Age-band performance</h3><p>Distinct orders and average order value by recorded age segment</p></div></div>
+        <div class="table-wrap" style="margin-top:13px">
+          <table><thead><tr><th>Age band</th><th class="num">Revenue</th><th class="num">Orders</th><th class="num">Average order value</th><th class="num">Revenue share</th></tr></thead><tbody id="segment-table"></tbody></table>
+        </div>
+        <div class="report-list" id="deep-dive-findings"></div>
+      </article>
+      <article class="card report-card">
+        <div class="card-head"><div><h3>Core KPI definitions</h3><p>Measures selected to describe sales scale, transaction activity, and customer reach.</p></div></div>
+        <div class="report-list">
+          <div class="report-item"><strong>Total revenue</strong><span>Sum of Total_Sales. Tracks gross sales value; it is not profit because cost data is unavailable.</span></div>
+          <div class="report-item"><strong>Total orders</strong><span>Distinct count of Order_ID. Measures transaction volume without counting duplicate records twice.</span></div>
+          <div class="report-item"><strong>Average order value</strong><span>Total revenue ÷ distinct orders. Shows sales value per transaction.</span></div>
+          <div class="report-item"><strong>Unique customers</strong><span>Distinct count of Customer_ID. Measures customer reach while allowing repeat purchases.</span></div>
+          <div class="report-item"><strong>Units sold</strong><span>Sum of Quantity. Supports demand and inventory planning separately from price changes.</span></div>
+        </div>
+      </article>
+    </section>
+    <footer class="footer">Source: Apex Planet sales dataset provided for analysis. Charts and KPIs recalculate in the browser from the included records. January 2026 is a partial month.</footer>
+  </main>
+  <script src="sales-data.js"></script>
+  <script>
+    const AGE_BANDS = ["18-25", "26-35", "36-45", "46-55", "56-65", "(Missing)"];
+    const COLORS = ["#315ee8", "#0e9f91", "#8062dc", "#e99a35", "#e56b79", "#4f91c6", "#44a47c", "#d48338", "#697b92"];
+    const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+    const integer = new Intl.NumberFormat("en-IN");
+    const revenue = row => Number(row.total_sales) || 0;
+    const missing = value => value === null || value === undefined || value === "";
+    const valueFor = (row, field) => missing(row[field]) ? "(Missing)" : String(row[field]);
+    const distinct = values => new Set(values.filter(value => !missing(value)));
+    const sum = (rows, selector) => rows.reduce((total, row) => total + selector(row), 0);
+    const byId = id => document.getElementById(id);
+    const monthKey = date => String(date).slice(0, 7);
+    const monthLabel = key => {
+      const [year, month] = key.split("-");
+      return new Date(Number(year), Number(month) - 1, 1).toLocaleDateString("en", { month: "short" }) + " '" + year.slice(2);
+    };
+    const filterDefinitions = [
+      ["category-filter", "category"],
+      ["city-filter", "city"],
+      ["age-filter", "age_band"],
+      ["gender-filter", "gender"]
+    ];
+    function setupFilters() {
+      for (const [selectId, field] of filterDefinitions) {
+        const select = byId(selectId);
+        const values = [...new Set(salesData.map(row => valueFor(row, field)))].sort((a, b) => a.localeCompare(b));
+        select.replaceChildren(new Option("All", "All"), ...values.map(value => new Option(value, value)));
+        select.addEventListener("change", render);
+      }
+      byId("reset-filters").addEventListener("click", () => {
+        for (const [id] of filterDefinitions) byId(id).value = "All";
+        render();
+      });
+    }
+    function currentRows() {
+      const selected = Object.fromEntries(filterDefinitions.map(([id, field]) => [field, byId(id).value]));
+      return salesData.filter(row => filterDefinitions.every(([, field]) => selected[field] === "All" || valueFor(row, field) === selected[field]));
+    }
+    function addSvg(parent, name, attrs = {}, text = "") {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      if (text) node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+    function clearSvg(id) {
+      const svg = byId(id);
+      svg.replaceChildren();
+      return svg;
+    }
+    function abbreviated(value) {
+      if (value >= 10000000) return "₹" + (value / 10000000).toFixed(1) + "Cr";
+      if (value >= 100000) return "₹" + (value / 100000).toFixed(1) + "L";
+      if (value >= 1000) return "₹" + (value / 1000).toFixed(0) + "k";
+      return "₹" + Math.round(value);
+    }
+    function renderBars(id, entries, color = COLORS[0]) {
+      const svg = clearSvg(id);
+      const width = 640, left = 130, right = 28, top = 14, rowHeight = 24;
+      if (!entries.length || entries.every(entry => entry.value === 0)) {
+        addSvg(svg, "text", { x: 320, y: 138, "text-anchor": "middle", class: "empty" }, "No records for this selection");
+        return;
+      }
+      const sorted = entries.slice().sort((a, b) => b.value - a.value);
+      const max = Math.max(...sorted.map(item => item.value), 1);
+      sorted.forEach((entry, index) => {
+        const y = top + index * rowHeight;
+        const barWidth = Math.max(0, (width - left - right) * entry.value / max);
+        addSvg(svg, "text", { x: left - 10, y: y + 14, "text-anchor": "end" }, entry.label.length > 18 ? entry.label.slice(0, 17) + "…" : entry.label);
+        addSvg(svg, "rect", { x: left, y, width: Math.max(barWidth, 1), height: 15, rx: 5, fill: index === 0 ? color : color + "9c" });
+        addSvg(svg, "text", { x: Math.min(left + barWidth + 7, width - right), y: y + 12 }, abbreviated(entry.value));
+      });
+      addSvg(svg, "line", { x1: left, y1: 0, x2: left, y2: Math.min(260, top + sorted.length * rowHeight), stroke: "#dce3ec" });
+    }
+    function renderMonthly(rows) {
+      const svg = clearSvg("monthly-chart");
+      const totals = new Map();
+      for (const row of rows) {
+        if (!row.order_date) continue;
+        const key = monthKey(row.order_date);
+        totals.set(key, (totals.get(key) || 0) + revenue(row));
+      }
+      const months = [...totals.keys()].sort();
+      if (!months.length) {
+        addSvg(svg, "text", { x: 320, y: 138, "text-anchor": "middle", class: "empty" }, "No records for this selection");
+        return;
+      }
+      const x0 = 48, x1 = 620, y0 = 18, y1 = 222;
+      const max = Math.max(...months.map(m => totals.get(m)), 1);
+      [0, .25, .5, .75, 1].forEach(tick => {
+        const y = y1 - tick * (y1 - y0);
+        addSvg(svg, "line", { x1: x0, y1: y, x2: x1, y2: y, stroke: "#edf1f5" });
+        addSvg(svg, "text", { x: x0 - 7, y: y + 3, "text-anchor": "end" }, abbreviated(max * tick));
+      });
+      const points = months.map((month, index) => {
+        const x = months.length === 1 ? (x0 + x1) / 2 : x0 + index * (x1 - x0) / (months.length - 1);
+        const y = y1 - totals.get(month) / max * (y1 - y0);
+        return { x, y, month, value: totals.get(month) };
+      });
+      addSvg(svg, "polyline", { points: points.map(point => point.x + "," + point.y).join(" "), fill: "none", stroke: COLORS[0], "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" });
+      points.forEach((point, index) => {
+        addSvg(svg, "circle", { cx: point.x, cy: point.y, r: 4, fill: "white", stroke: COLORS[0], "stroke-width": 2 });
+        if (index % 2 === 0 || index === points.length - 1) addSvg(svg, "text", { x: point.x, y: 246, "text-anchor": "middle" }, monthLabel(point.month));
+      });
+    }
+    function renderKpis(rows) {
+      const totalRevenue = sum(rows, revenue);
+      const orders = distinct(rows.map(row => row.order_id)).size;
+      const customers = distinct(rows.map(row => row.customer_id)).size;
+      const units = sum(rows, row => Number(row.quantity) || 0);
+      const cards = [
+        ["Total revenue", money.format(totalRevenue), "Sum of recorded sales"],
+        ["Distinct orders", integer.format(orders), "Unique order IDs"],
+        ["Average order value", money.format(orders ? totalRevenue / orders : 0), "Revenue ÷ distinct orders"],
+        ["Unique customers", integer.format(customers), "Distinct customer IDs"],
+        ["Units sold", integer.format(units), "Sum of quantity"]
+      ];
+      byId("kpis").replaceChildren(...cards.map((card, index) => {
+        const article = document.createElement("article");
+        article.className = "kpi";
+        article.style.setProperty("--tint", COLORS[index] + "28");
+        const label = document.createElement("p"); label.className = "kpi-label"; label.textContent = card[0];
+        const value = document.createElement("p"); value.className = "kpi-value"; value.textContent = card[1];
+        const foot = document.createElement("p"); foot.className = "kpi-foot"; foot.textContent = card[2];
+        article.append(label, value, foot);
+        return article;
+      }));
+      byId("record-count").textContent = integer.format(rows.length) + " records match the current filters";
+    }
+    function groupRevenue(rows, field) {
+      const groups = new Map();
+      for (const row of rows) {
+        const label = valueFor(row, field);
+        groups.set(label, (groups.get(label) || 0) + revenue(row));
+      }
+      return [...groups].map(([label, value]) => ({ label, value }));
+    }
+    function renderInsight(rows) {
+      const groups = groupRevenue(rows, "category").sort((a, b) => b.value - a.value);
+      const total = sum(rows, revenue);
+      const top = groups.find(item => item.value > 0);
+      byId("filtered-insight").textContent = !rows.length
+        ? "No records match the selected filters. Reset or broaden the filters to see performance."
+        : top
+          ? `${top.label} leads the selected view with ${money.format(top.value)} in revenue (${total ? (top.value / total * 100).toFixed(1) : "0.0"}% of the filtered total). The cards and charts reflect the same selection.`
+          : "No recorded revenue matches the selected filters.";
+    }
+    function render() {
+      const rows = currentRows();
+      renderKpis(rows);
+      renderMonthly(rows);
+      renderBars("category-chart", groupRevenue(rows, "category"), COLORS[1]);
+      renderBars("product-chart", groupRevenue(rows, "product"), COLORS[0]);
+      renderBars("city-chart", groupRevenue(rows, "city"), COLORS[3]);
+      renderInsight(rows);
+    }
+    function renderDeepDive() {
+      const totalRevenue = sum(salesData, revenue);
+      const groups = AGE_BANDS.map(band => {
+        const rows = salesData.filter(row => valueFor(row, "age_band") === band);
+        const groupRevenueTotal = sum(rows, revenue);
+        const orders = distinct(rows.map(row => row.order_id)).size;
+        return { band, rows, revenue: groupRevenueTotal, orders, aov: orders ? groupRevenueTotal / orders : 0, share: totalRevenue ? groupRevenueTotal / totalRevenue : 0 };
+      });
+      const tbody = byId("segment-table");
+      tbody.replaceChildren(...groups.map(group => {
+        const tr = document.createElement("tr");
+        const cells = [group.band, money.format(group.revenue), integer.format(group.orders), money.format(group.aov), (group.share * 100).toFixed(1) + "%"];
+        cells.forEach((value, index) => {
+          const td = document.createElement("td");
+          td.textContent = value;
+          if (index) td.className = "num";
+          tr.appendChild(td);
+        });
+        return tr;
+      }));
+      const known = groups.filter(group => group.band !== "(Missing)");
+      const topRevenue = known.slice().sort((a, b) => b.revenue - a.revenue)[0];
+      const topAov = known.slice().sort((a, b) => b.aov - a.aov)[0];
+      const missingAge = groups.find(group => group.band === "(Missing)");
+      const dates = salesData.map(row => row.order_date).filter(Boolean).sort();
+      byId("date-range").textContent = dates[0] + " — " + dates[dates.length - 1];
+      const findings = [
+        [`Revenue leader: ${topRevenue.band}`, `${money.format(topRevenue.revenue)} (${(topRevenue.share * 100).toFixed(1)}% of total revenue) across ${integer.format(topRevenue.orders)} distinct orders.`],
+        [`Highest AOV: ${topAov.band}`, `${money.format(topAov.aov)} per distinct order. This describes basket value, not purchase frequency.`],
+        ["Data completeness", `${integer.format(missingAge.rows.length)} records have no age value. Keep them separate instead of forcing an age assignment.`],
+        ["Interpretation limit", "This is descriptive segmentation, not retention or lifetime-value analysis; acquisition dates and longitudinal outcomes are unavailable."]
+      ];
+      byId("deep-dive-findings").replaceChildren(...findings.map(([title, detail]) => {
+        const item = document.createElement("div"); item.className = "report-item";
+        const strong = document.createElement("strong"); strong.textContent = title;
+        const span = document.createElement("span"); span.textContent = detail;
+        item.append(strong, span); return item;
+      }));
+    }
+    setupFilters();
+    renderDeepDive();
+    render();
+  </script>
+</body>
+</html>
